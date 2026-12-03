@@ -8,8 +8,19 @@ import { sourceStatus } from './lib/sources.js';
 import { apifyEnabled } from './lib/apify-trends.js';
 import { writeGuide } from './lib/guide.js';
 import { renderGuidePdf } from './lib/pdf.js';
+import { initDb, getCache, setCache, checkLimit, bumpUsage, dbMode } from './lib/db.js';
 
 const safeName = (s) => (s || 'guide').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60) || 'guide';
+
+// Per-day caps per visitor (abuse + cost control). Generous defaults; 0 = unlimited.
+// These become per-plan allowances once accounts + billing land.
+const LIMITS = {
+  search: Number(process.env.LIMIT_SEARCHES_PER_DAY ?? 100),
+  deep: Number(process.env.LIMIT_DEEP_PER_DAY ?? 15),
+  pdf: Number(process.env.LIMIT_PDF_PER_DAY ?? 20),
+};
+const CACHE_TTL_MS = Number(process.env.CACHE_TTL_HOURS ?? 12) * 3600 * 1000;
+const visitorId = (req) => req.headers['x-forwarded-for']?.split(',')[0].trim() || req.socket.remoteAddress || 'unknown';
 
 const PORT = Number(process.env.PORT) || 3000;
 const PUBLIC_DIR = fileURLToPath(new URL('./public/', import.meta.url));
@@ -74,27 +85,70 @@ const server = http.createServer(async (req, res) => {
         providers: activeProviders(),
         sources: sourceStatus(),
         apify: apifyEnabled(),
+        limits: LIMITS,
       });
     }
     if (req.method === 'POST' && req.url === '/api/ideas') {
-      const ip = req.headers['x-forwarded-for']?.split(',')[0].trim() || req.socket.remoteAddress;
-      if (rateLimited(ip)) return sendJson(res, 429, { error: 'Too many searches. Wait a minute and try again.' });
+      const id = visitorId(req);
+      if (rateLimited(id)) return sendJson(res, 429, { error: 'Too many requests. Wait a minute and try again.' });
       const body = await readBody(req);
+      const useAi = Boolean(body.useAi) && aiEnabled();
+      const deep = Boolean(body.deepTrends) && apifyEnabled();
+
+      // Daily caps (the costly deep search has its own, smaller cap).
+      const s = await checkLimit(id, 'search', LIMITS.search);
+      if (!s.allowed) return sendJson(res, 429, { error: `Daily search limit reached (${s.limit}/day). Try again tomorrow.` });
+      if (deep) {
+        const d = await checkLimit(id, 'deep', LIMITS.deep);
+        if (!d.allowed) return sendJson(res, 429, { error: `Daily deep-search limit reached (${d.limit}/day). You can still run normal searches.` });
+      }
+
+      // Result cache (shared across visitors — same inputs give the same data).
+      const cacheKey = JSON.stringify({
+        t: (body.topic || '').trim().toLowerCase(),
+        n: body.niche || '',
+        c: Number(body.count) || 10,
+        ai: useAi ? activeProviders().join('+') : 'none',
+        deep,
+      });
+      const cached = await getCache(cacheKey);
+      if (cached) {
+        await bumpUsage(id, 'search');
+        return sendJson(res, 200, { ...cached, cached: true });
+      }
+
       const result = await generateIdeas({
         topic: body.topic,
         niche: body.niche,
         count: body.count,
-        polish: body.useAi && aiEnabled() ? polish : null,
-        deepTrends: Boolean(body.deepTrends) && apifyEnabled(),
+        polish: useAi ? polish : null,
+        deepTrends: deep,
       });
+      await setCache(cacheKey, result, CACHE_TTL_MS);
+      await bumpUsage(id, 'search');
+      if (deep) await bumpUsage(id, 'deep');
       return sendJson(res, 200, result);
     }
     if (req.method === 'POST' && req.url === '/api/guide') {
-      const ip = req.headers['x-forwarded-for']?.split(',')[0].trim() || req.socket.remoteAddress;
-      if (rateLimited(ip, 6)) return sendJson(res, 429, { error: 'Too many guide generations. Wait a minute and try again.' });
+      const id = visitorId(req);
+      if (rateLimited(id, 6)) return sendJson(res, 429, { error: 'Too many requests. Wait a minute and try again.' });
       const body = await readBody(req, 60_000);
       if (!body.idea?.title) return sendJson(res, 400, { error: 'Missing idea.' });
-      const { guide, model } = await writeGuide(body.idea);
+
+      const p = await checkLimit(id, 'pdf', LIMITS.pdf);
+      if (!p.allowed) return sendJson(res, 429, { error: `Daily guide limit reached (${p.limit}/day). Try again tomorrow.` });
+
+      // Cache the written manuscript by idea (re-rendering the PDF is fast & free).
+      const guideKey = 'guide:' + (body.idea.title || '').trim().toLowerCase();
+      let guide = await getCache(guideKey);
+      let model = 'cache';
+      if (!guide) {
+        const written = await writeGuide(body.idea);
+        guide = written.guide;
+        model = written.model;
+        await setCache(guideKey, guide, CACHE_TTL_MS);
+        await bumpUsage(id, 'pdf'); // only count when we actually generated (cost incurred)
+      }
       const pdf = await renderGuidePdf(guide);
       res.writeHead(200, {
         'Content-Type': 'application/pdf',
@@ -113,6 +167,8 @@ const server = http.createServer(async (req, res) => {
   }
 });
 
+initDb().catch((e) => console.error('DB init failed (continuing; cache/limits degraded):', e.message));
+
 server.listen(PORT, () => {
-  console.log(`PDF Idea Finder running at http://localhost:${PORT} (Claude polish: ${aiEnabled() ? 'on' : 'off'})`);
+  console.log(`PDF Idea Finder on http://localhost:${PORT} | AI: ${aiEnabled() ? 'on' : 'off'} | storage: ${dbMode()}`);
 });

@@ -44,6 +44,13 @@ The server caches each lookup for 6 hours and allows 12 searches per minute per 
 
 Under the Deep (Apify) toggle, a separate validation layer shows what offers are actively **advertised** on your topic — pulled from the public **Meta (Facebook + Instagram)** and **TikTok** ad libraries. It reports how many active ads, the top advertisers, and the longest-running ad angles (a long-running ad = it is profitable). This is commercial *proof it monetises* and never enters idea discovery. Google is excluded because its Ads Transparency Center is advertiser-based, not keyword/topic searchable.
 
+## Storage, caching & limits
+
+Uses **libSQL** — a local SQLite file (`./data/app.db`) by default, or **Turso** automatically when `TURSO_DATABASE_URL` + `TURSO_AUTH_TOKEN` are set (same code, deploy-ready).
+
+- **Result cache:** identical searches are served from the DB — a repeat search returns in ~25ms instead of 20-90s, and (crucially) does **not** re-spend Apify/AI credit. TTL via `CACHE_TTL_HOURS` (default 12h).
+- **Daily caps per visitor** (cost control; `0` = unlimited): `LIMIT_SEARCHES_PER_DAY` (100), `LIMIT_DEEP_PER_DAY` (15, the paid Apify path), `LIMIT_PDF_PER_DAY` (20). These become per-plan allowances once accounts + billing are added.
+
 ## Limits (honest list)
 
 - Autocomplete reflects popularity, but it is **not search volume**. Free sources don't give monthly volumes; a paid keyword API (DataForSEO, Keywords Everywhere) could add them later.
