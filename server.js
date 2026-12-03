@@ -9,6 +9,7 @@ import { apifyEnabled } from './lib/apify-trends.js';
 import { writeGuide } from './lib/guide.js';
 import { renderGuidePdf } from './lib/pdf.js';
 import { initDb, getCache, setCache, checkLimit, bumpUsage, dbMode } from './lib/db.js';
+import { registerWithKey, login, logout, userFromToken, mintKey } from './lib/auth.js';
 
 const safeName = (s) => (s || 'guide').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60) || 'guide';
 
@@ -42,9 +43,28 @@ function rateLimited(ip, limit = 12, windowMs = 60_000) {
   return recent.length > limit;
 }
 
-function sendJson(res, status, body) {
-  res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
+function sendJson(res, status, body, headers = {}) {
+  res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', ...headers });
   res.end(JSON.stringify(body));
+}
+
+// --- Cookie helpers (plain http; no framework) ---
+const COOKIE = 'sid';
+function readCookie(req, name) {
+  const raw = req.headers.cookie || '';
+  for (const part of raw.split(';')) {
+    const [k, ...v] = part.trim().split('=');
+    if (k === name) return decodeURIComponent(v.join('='));
+  }
+  return null;
+}
+function sessionCookie(req, token, maxAgeSec) {
+  const secure = (req.headers['x-forwarded-proto'] || '').includes('https') ? '; Secure' : '';
+  const age = maxAgeSec === 0 ? '; Max-Age=0' : `; Max-Age=${maxAgeSec}`;
+  return `${COOKIE}=${encodeURIComponent(token)}; Path=/; HttpOnly; SameSite=Lax${secure}${age}`;
+}
+async function currentUser(req) {
+  return userFromToken(readCookie(req, COOKIE));
 }
 
 async function readBody(req, maxBytes = 10_000) {
@@ -88,8 +108,40 @@ const server = http.createServer(async (req, res) => {
         limits: LIMITS,
       });
     }
+
+    // --- Auth ---
+    if (req.method === 'GET' && req.url === '/api/auth/me') {
+      return sendJson(res, 200, { user: await currentUser(req) });
+    }
+    if (req.method === 'POST' && req.url === '/api/auth/register') {
+      if (rateLimited(visitorId(req), 8)) return sendJson(res, 429, { error: 'Too many attempts. Wait a minute.' });
+      const body = await readBody(req);
+      const { user, token } = await registerWithKey(body);
+      return sendJson(res, 200, { user }, { 'Set-Cookie': sessionCookie(req, token, 30 * 24 * 3600) });
+    }
+    if (req.method === 'POST' && req.url === '/api/auth/login') {
+      if (rateLimited(visitorId(req), 8)) return sendJson(res, 429, { error: 'Too many attempts. Wait a minute.' });
+      const body = await readBody(req);
+      const { user, token } = await login(body);
+      return sendJson(res, 200, { user }, { 'Set-Cookie': sessionCookie(req, token, 30 * 24 * 3600) });
+    }
+    if (req.method === 'POST' && req.url === '/api/auth/logout') {
+      await logout(readCookie(req, COOKIE));
+      return sendJson(res, 200, { ok: true }, { 'Set-Cookie': sessionCookie(req, '', 0) });
+    }
+    // Admin: mint a test license key (gate with ADMIN_TOKEN until the sales page exists).
+    if (req.method === 'POST' && req.url === '/api/admin/mint-key') {
+      if (!process.env.ADMIN_TOKEN || req.headers['x-admin-token'] !== process.env.ADMIN_TOKEN) {
+        return sendJson(res, 403, { error: 'Forbidden' });
+      }
+      const body = await readBody(req);
+      return sendJson(res, 200, { key: await mintKey(body.note || 'admin') });
+    }
+
     if (req.method === 'POST' && req.url === '/api/ideas') {
-      const id = visitorId(req);
+      const user = await currentUser(req);
+      if (!user) return sendJson(res, 401, { error: 'Please log in.' });
+      const id = user.id;
       if (rateLimited(id)) return sendJson(res, 429, { error: 'Too many requests. Wait a minute and try again.' });
       const body = await readBody(req);
       const useAi = Boolean(body.useAi) && aiEnabled();
@@ -130,7 +182,9 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, 200, result);
     }
     if (req.method === 'POST' && req.url === '/api/guide') {
-      const id = visitorId(req);
+      const user = await currentUser(req);
+      if (!user) return sendJson(res, 401, { error: 'Please log in.' });
+      const id = user.id;
       if (rateLimited(id, 6)) return sendJson(res, 429, { error: 'Too many requests. Wait a minute and try again.' });
       const body = await readBody(req, 60_000);
       if (!body.idea?.title) return sendJson(res, 400, { error: 'Missing idea.' });

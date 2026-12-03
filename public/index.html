@@ -20,7 +20,26 @@
   <link rel="stylesheet" href="/styles.css" />
 </head>
 <body>
-  <div class="layout">
+  <!-- Auth gate: shown until the visitor is logged in -->
+  <div class="auth-screen" id="authScreen" hidden>
+    <div class="auth-card">
+      <div class="auth-brand"><span class="brand-icon">📘</span> PDF Idea Finder</div>
+      <div class="auth-tabs">
+        <button type="button" class="auth-tab active" id="tabLogin">Log in</button>
+        <button type="button" class="auth-tab" id="tabRegister">Register</button>
+      </div>
+      <form id="authForm" autocomplete="on">
+        <label>Email<input type="email" id="authEmail" required autocomplete="email" /></label>
+        <label>Password<input type="password" id="authPassword" required minlength="8" autocomplete="current-password" /></label>
+        <label id="keyRow" hidden>License key<input type="text" id="authKey" placeholder="PDF-XXXX-XXXX-XXXX" autocomplete="off" /></label>
+        <button class="btn-primary" type="submit" id="authSubmit">Log in</button>
+        <p class="error" id="authError" hidden></p>
+      </form>
+      <p class="auth-hint" id="authHint">No account yet? You'll get a license key after purchase.</p>
+    </div>
+  </div>
+
+  <div class="layout" id="appRoot" hidden>
     <aside class="sidebar" id="sidebar">
       <div class="brand">
         <div class="brand-icon">📘</div>
@@ -34,7 +53,11 @@
         <a href="#/generate" data-route="generate" class="nav-link">✦ Generate Ideas</a>
         <a href="#/saved" data-route="saved" class="nav-link">★ Saved Ideas <span class="badge" id="savedBadge">0</span></a>
       </nav>
-      <div class="sidebar-foot">Data: Google, YouTube &amp; DuckDuckGo autocomplete, Wikipedia pageviews</div>
+      <div class="user-box" id="userBox" hidden>
+        <span class="user-email" id="userEmail"></span>
+        <button type="button" class="btn-ghost" id="logoutBtn">Log out</button>
+      </div>
+      <div class="sidebar-foot">Ideas from real search data: Google, YouTube, Reddit, Trends &amp; more.</div>
     </aside>
 
     <main class="main">

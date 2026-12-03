@@ -351,9 +351,81 @@ function updateBadge() {
   $('#savedBadge').textContent = saved.length;
 }
 
-updateBadge();
-loadConfig().catch(() => {
-  $('#genError').textContent = 'Could not reach the server.';
-  $('#genError').hidden = false;
+// ---------- Auth gate ----------
+let appStarted = false;
+function startApp(user) {
+  $('#authScreen').hidden = true;
+  $('#appRoot').hidden = false;
+  $('#userBox').hidden = false;
+  $('#userEmail').textContent = user.email;
+  if (appStarted) return;
+  appStarted = true;
+  updateBadge();
+  loadConfig().catch(() => {
+    $('#genError').textContent = 'Could not reach the server.';
+    $('#genError').hidden = false;
+  });
+  route();
+}
+function showAuth() {
+  $('#appRoot').hidden = true;
+  $('#authScreen').hidden = false;
+}
+
+let authMode = 'login';
+function setAuthMode(mode) {
+  authMode = mode;
+  $('#tabLogin').classList.toggle('active', mode === 'login');
+  $('#tabRegister').classList.toggle('active', mode === 'register');
+  $('#keyRow').hidden = mode !== 'register';
+  $('#authKey').required = mode === 'register';
+  $('#authSubmit').textContent = mode === 'login' ? 'Log in' : 'Create account';
+  $('#authPassword').autocomplete = mode === 'login' ? 'current-password' : 'new-password';
+  $('#authError').hidden = true;
+}
+$('#tabLogin').addEventListener('click', () => setAuthMode('login'));
+$('#tabRegister').addEventListener('click', () => setAuthMode('register'));
+
+$('#authForm').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  $('#authError').hidden = true;
+  $('#authSubmit').disabled = true;
+  try {
+    const payload = { email: $('#authEmail').value.trim(), password: $('#authPassword').value };
+    if (authMode === 'register') payload.key = $('#authKey').value.trim();
+    const res = await fetch(`/api/auth/${authMode === 'register' ? 'register' : 'login'}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || 'Something went wrong');
+    startApp(data.user);
+  } catch (err) {
+    $('#authError').textContent = err.message;
+    $('#authError').hidden = false;
+  } finally {
+    $('#authSubmit').disabled = false;
+  }
 });
-route();
+
+$('#logoutBtn').addEventListener('click', async () => {
+  await fetch('/api/auth/logout', { method: 'POST' }).catch(() => {});
+  location.href = '/';
+});
+
+// If the sales page redirected with ?key=..., prefill and switch to Register.
+(function initAuth() {
+  const params = new URLSearchParams(location.search);
+  const key = params.get('key');
+  if (key) {
+    setAuthMode('register');
+    $('#authKey').value = key;
+  } else {
+    setAuthMode('login');
+  }
+  fetch('/api/auth/me')
+    .then((r) => r.json())
+    .then((d) => (d.user ? startApp(d.user) : showAuth()))
+    .catch(showAuth);
+})();

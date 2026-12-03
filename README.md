@@ -44,6 +44,10 @@ The server caches each lookup for 6 hours and allows 12 searches per minute per 
 
 Under the Deep (Apify) toggle, a separate validation layer shows what offers are actively **advertised** on your topic — pulled from the public **Meta (Facebook + Instagram)** and **TikTok** ad libraries. It reports how many active ads, the top advertisers, and the longest-running ad angles (a long-running ad = it is profitable). This is commercial *proof it monetises* and never enters idea discovery. Google is excluded because its Ads Transparency Center is advertiser-based, not keyword/topic searchable.
 
+## Accounts & access
+
+The tool is gated behind login. Accounts are created by **redeeming a single-use license key** (the sales page issues one on payment). Passwords are hashed with bcrypt; sessions are DB-backed httpOnly cookies (30 days). Endpoints `/api/auth/{register,login,logout,me}`; the search/guide APIs require a session. For testing before the sales page exists, mint a key: `POST /api/admin/mint-key` with header `x-admin-token: $ADMIN_TOKEN`. A sales page can redirect buyers to `/?key=PDF-XXXX-XXXX-XXXX` to auto-fill registration.
+
 ## Storage, caching & limits
 
 Uses **libSQL** — a local SQLite file (`./data/app.db`) by default, or **Turso** automatically when `TURSO_DATABASE_URL` + `TURSO_AUTH_TOKEN` are set (same code, deploy-ready).
