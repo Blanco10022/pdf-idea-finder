@@ -165,6 +165,22 @@ function engagementLabel(m) {
   return '—';
 }
 // Lower competition (fewer existing books) is better.
+// Market-proof panel: who is actively advertising this topic (= it monetises).
+function buildAdProof(ap) {
+  if (!ap || !ap.totalAds) return '';
+  const platforms = (ap.platforms || []).map((p) => `${esc(p.name)} (${p.count})`).join(', ');
+  const advs = (ap.topAdvertisers || []).map((a) => `<span class="chip">${esc(a.name)}${a.count > 1 ? ` ·${a.count}` : ''}</span>`).join(' ');
+  const angles = (ap.provenAngles || [])
+    .map((a) => `<li>"${esc(a.text)}" <span class="eng">— ${esc(a.advertiser)}${a.days ? `, running ${a.days}d` : ''} (${esc(a.platform)})</span></li>`)
+    .join('');
+  return `<div class="panel adproof">
+      <div class="adproof-head"><b>📣 Market proof</b><span class="muted">${ap.totalAds} active ads · ${platforms}</span></div>
+      ${advs ? `<div class="chips" style="margin:8px 0">${advs}</div>` : ''}
+      ${angles ? `<div class="muted" style="font-size:12px;margin-bottom:4px">Longest-running angles (proven to convert):</div><ul class="queries">${angles}</ul>` : ''}
+      <p class="muted" style="font-size:11.5px;margin:6px 0 0">Ads already running on this topic = people are spending money here. Separate from the idea scores above.</p>
+    </div>`;
+}
+
 function competitionLabel(m) {
   if (m.competition == null) return { text: 'n/a', cls: '' };
   if (m.competition < 33) return { text: 'low', cls: 'good' };
@@ -191,6 +207,7 @@ function renderResults(data) {
     })
     .join('');
 
+  const adProofHtml = buildAdProof(data.adProof);
   const s = data.stats;
   const used = Object.entries(s.sourceStats)
     .filter(([, v]) => v.requests > v.failed)
@@ -209,6 +226,7 @@ function renderResults(data) {
     <p class="note">Built from ${s.uniqueQueries} real signals across ${used.length} sources (${esc(used.join(', '))}) in ${(s.tookMs / 1000).toFixed(1)}s.
       Demand, engagement and opportunity are relative to this search, not absolute search volumes.${aiNote}</p>
     ${trendHtml}
+    ${adProofHtml}
     <div class="cards" id="cards"></div>`;
   const cards = $('#cards');
   data.ideas.forEach((idea) => cards.appendChild(buildCard(idea, data.trend[0])));

@@ -40,6 +40,10 @@ Open http://localhost:3000. To enable Claude, copy `.env.example` to `.env`, set
 
 The server caches each lookup for 6 hours and allows 12 searches per minute per IP.
 
+## Market proof (ad libraries)
+
+Under the Deep (Apify) toggle, a separate validation layer shows what offers are actively **advertised** on your topic — pulled from the public **Meta (Facebook + Instagram)** and **TikTok** ad libraries. It reports how many active ads, the top advertisers, and the longest-running ad angles (a long-running ad = it is profitable). This is commercial *proof it monetises* and never enters idea discovery. Google is excluded because its Ads Transparency Center is advertiser-based, not keyword/topic searchable.
+
 ## Limits (honest list)
 
 - Autocomplete reflects popularity, but it is **not search volume**. Free sources don't give monthly volumes; a paid keyword API (DataForSEO, Keywords Everywhere) could add them later.
