@@ -10,7 +10,7 @@ Finds PDF guide ideas from **real search data**: the queries people are typing i
    - **Datamuse** (keyless): a few close related phrases per seed, lightly probed for adjacent angles.
    - **Open Library** (keyless): existing-book count per idea → a **competition / saturation** metric. Few books = underserved; many = crowded.
    - **YouTube Data API** (if `YOUTUBE_API_KEY`): real video titles + **view counts** (engagement signal).
-   - **Reddit** (if `REDDIT_CLIENT_ID`/`REDDIT_SECRET`): top post titles + upvotes (real pain points).
+   - **Reddit** — top post titles + upvotes (real pain points): either via the free Reddit API (`REDDIT_CLIENT_ID`/`REDDIT_SECRET`), or via Apify under the Deep-data toggle (no Reddit app needed, uses Apify credit).
    - **Google Trends** (free endpoint, best-effort) and **Wikipedia pageviews** for topic trend.
    - **Deep Google Trends via Apify** (opt-in toggle, if `APIFY_TOKEN`): reliable related/rising queries + a real interest-over-time line. Slower (~30–60s) and spends Apify credit, so it's off by default and cached per topic.
 2. **Group.** Signals are clustered around shared sub-topics (e.g. "first night", "potty schedule").
