@@ -10,6 +10,7 @@ import { writeGuide } from './lib/guide.js';
 import { renderGuidePdf } from './lib/pdf.js';
 import { initDb, getCache, setCache, checkLimit, bumpUsage, dbMode } from './lib/db.js';
 import { registerWithKey, login, logout, userFromToken, mintKey, hasActiveAccess } from './lib/auth.js';
+import { startJob, getJob, dropJob } from './lib/jobs.js';
 
 const safeName = (s) => (s || 'guide').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60) || 'guide';
 
@@ -184,17 +185,22 @@ const server = http.createServer(async (req, res) => {
         return sendJson(res, 200, { ...cached, cached: true });
       }
 
-      const result = await generateIdeas({
-        topic: body.topic,
-        niche: body.niche,
-        count: body.count,
-        polish: useAi ? polish : null,
-        deepTrends: deep,
+      // Not cached → run the (slow) search as a background job and return a jobId
+      // the client polls, so the request can't be timed out by a proxy.
+      const jobId = startJob(id, 'ideas', async () => {
+        const result = await generateIdeas({
+          topic: body.topic,
+          niche: body.niche,
+          count: body.count,
+          polish: useAi ? polish : null,
+          deepTrends: deep,
+        });
+        await setCache(cacheKey, result, CACHE_TTL_MS);
+        await bumpUsage(id, 'search');
+        if (deep) await bumpUsage(id, 'deep');
+        return result;
       });
-      await setCache(cacheKey, result, CACHE_TTL_MS);
-      await bumpUsage(id, 'search');
-      if (deep) await bumpUsage(id, 'deep');
-      return sendJson(res, 200, result);
+      return sendJson(res, 202, { jobId });
     }
     if (req.method === 'POST' && req.url === '/api/guide') {
       const user = await currentUser(req);
@@ -210,25 +216,59 @@ const server = http.createServer(async (req, res) => {
       const p = await checkLimit(id, 'pdf', LIMITS.pdf);
       if (!p.allowed) return sendJson(res, 429, { error: `Daily guide limit reached (${p.limit}/day). Try again tomorrow.` });
 
-      // Cache the written manuscript by idea (re-rendering the PDF is fast & free).
-      const guideKey = 'guide:' + (body.idea.title || '').trim().toLowerCase();
-      let guide = await getCache(guideKey);
-      let model = 'cache';
-      if (!guide) {
-        const written = await writeGuide(body.idea);
-        guide = written.guide;
-        model = written.model;
-        await setCache(guideKey, guide, CACHE_TTL_MS);
-        await bumpUsage(id, 'pdf'); // only count when we actually generated (cost incurred)
+      // Writing + rendering the guide is slow → run as a background job. The job
+      // result holds the finished PDF bytes; the client polls, then downloads it
+      // from /api/guide/result/:id.
+      const jobId = startJob(id, 'guide', async () => {
+        const guideKey = 'guide:' + (body.idea.title || '').trim().toLowerCase();
+        let guide = await getCache(guideKey);
+        let model = 'cache';
+        if (!guide) {
+          const written = await writeGuide(body.idea);
+          guide = written.guide;
+          model = written.model;
+          await setCache(guideKey, guide, CACHE_TTL_MS);
+          await bumpUsage(id, 'pdf'); // only count when we actually generated (cost incurred)
+        }
+        const pdf = await renderGuidePdf(guide);
+        return { pdf, filename: `${safeName(guide.title)}.pdf`, model };
+      });
+      return sendJson(res, 202, { jobId });
+    }
+
+    // Poll a background job's status/result. Scoped to the owning user.
+    if (req.method === 'GET' && req.url.startsWith('/api/jobs/')) {
+      const user = await currentUser(req);
+      if (!user) return sendJson(res, 401, { error: 'Please log in.' });
+      const jobId = decodeURIComponent(req.url.slice('/api/jobs/'.length).split('?')[0]);
+      const job = getJob(jobId, user.id);
+      if (!job) return sendJson(res, 404, { error: 'Job not found.' });
+      if (job.status === 'running') return sendJson(res, 200, { status: 'running' });
+      if (job.status === 'error') return sendJson(res, job.statusCode || 500, { status: 'error', error: job.error });
+      // done
+      if (job.type === 'guide') {
+        return sendJson(res, 200, { status: 'done', download: `/api/guide/result/${job.id}`, model: job.result.model });
       }
-      const pdf = await renderGuidePdf(guide);
+      return sendJson(res, 200, { status: 'done', result: job.result });
+    }
+
+    // Stream a finished guide PDF (one-shot: dropped after download).
+    if (req.method === 'GET' && req.url.startsWith('/api/guide/result/')) {
+      const user = await currentUser(req);
+      if (!user) return sendJson(res, 401, { error: 'Please log in.' });
+      const jobId = decodeURIComponent(req.url.slice('/api/guide/result/'.length).split('?')[0]);
+      const job = getJob(jobId, user.id);
+      if (!job || job.type !== 'guide' || job.status !== 'done') return sendJson(res, 404, { error: 'Guide not ready.' });
+      const { pdf, filename, model } = job.result;
       res.writeHead(200, {
         'Content-Type': 'application/pdf',
-        'Content-Disposition': `attachment; filename="${safeName(guide.title)}.pdf"`,
+        'Content-Disposition': `attachment; filename="${filename}"`,
         'X-Guide-Model': model,
         'Cache-Control': 'no-store',
       });
-      return res.end(pdf);
+      res.end(pdf);
+      dropJob(job.id);
+      return;
     }
     if (req.method === 'GET') return serveStatic(req, res);
     sendJson(res, 405, { error: 'Method not allowed' });

@@ -105,6 +105,31 @@ async function loadConfig() {
 }
 $('#count').addEventListener('input', (e) => ($('#countLabel').textContent = e.target.value));
 
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+// Poll a background job until it finishes. Returns the job's final JSON
+// ({status:'done', result|download, ...}) or throws on error/expiry.
+async function pollJob(jobId, onProgress) {
+  const started = Date.now();
+  for (;;) {
+    await sleep(2000);
+    let res, data;
+    try {
+      res = await fetch('/api/jobs/' + encodeURIComponent(jobId));
+      data = await res.json();
+    } catch {
+      continue; // transient network blip — keep polling
+    }
+    if (res.status === 404) throw new Error('This request expired — please try again.');
+    if (data.status === 'running') {
+      onProgress?.(Math.round((Date.now() - started) / 1000));
+      continue;
+    }
+    if (data.status === 'error' || !res.ok) throw new Error(data.error || 'Something went wrong. Please try again.');
+    return data;
+  }
+}
+
 $('#genForm').addEventListener('submit', async (e) => {
   e.preventDefault();
   const body = {
@@ -127,11 +152,20 @@ $('#genForm').addEventListener('submit', async (e) => {
     const data = await res.json();
     if (gateInactive(res, data)) return;
     if (!res.ok) throw new Error(data.error || `Request failed (${res.status})`);
-    lastResult = data;
+    // Cache hits return the result directly; a fresh search returns a jobId to poll.
+    let result = data;
+    if (data.jobId) {
+      const loadingMsg = $('#loading')?.querySelector('.muted');
+      const done = await pollJob(data.jobId, (secs) => {
+        if (loadingMsg) loadingMsg.textContent = `Working on it… ${secs}s elapsed. A deep search can take up to ~90s.`;
+      });
+      result = done.result;
+    }
+    lastResult = result;
     const label = body.topic || body.niche;
     history = [{ label, topic: body.topic, niche: body.niche, count: body.count, at: Date.now() }, ...history].slice(0, 20);
     store.set('history', history);
-    renderResults(data);
+    renderResults(result);
   } catch (err) {
     $('#genError').textContent = err.message;
     $('#genError').hidden = false;
@@ -328,13 +362,16 @@ function wirePdfButton(btn, status, idea) {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ idea }),
       });
-      if (res.status === 402) {
-        const d = await res.json().catch(() => ({}));
-        if (gateInactive(res, d)) return;
-      }
-      if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || `Failed (${res.status})`);
-      const blob = await res.blob();
-      const name = (res.headers.get('Content-Disposition')?.match(/filename="(.+?)"/) || [])[1] || 'guide.pdf';
+      const data = await res.json().catch(() => ({}));
+      if (gateInactive(res, data)) return;
+      if (!res.ok) throw new Error(data.error || `Failed (${res.status})`);
+      // Writing + rendering runs as a background job; poll, then download the PDF.
+      let tick = 0;
+      const done = await pollJob(data.jobId, () => { btn.textContent = `⏳ Writing your guide… ${++tick * 2}s`; });
+      const pdfRes = await fetch(done.download);
+      if (!pdfRes.ok) throw new Error('Could not download the guide.');
+      const blob = await pdfRes.blob();
+      const name = (pdfRes.headers.get('Content-Disposition')?.match(/filename="(.+?)"/) || [])[1] || 'guide.pdf';
       const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(blob), download: name });
       a.click();
       URL.revokeObjectURL(a.href);
