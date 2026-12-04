@@ -9,7 +9,7 @@ import { apifyEnabled } from './lib/apify-trends.js';
 import { writeGuide } from './lib/guide.js';
 import { renderGuidePdf } from './lib/pdf.js';
 import { initDb, getCache, setCache, checkLimit, bumpUsage, dbMode } from './lib/db.js';
-import { registerWithKey, login, logout, userFromToken, mintKey } from './lib/auth.js';
+import { registerWithKey, login, logout, userFromToken, mintKey, hasActiveAccess } from './lib/auth.js';
 
 const safeName = (s) => (s || 'guide').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60) || 'guide';
 
@@ -106,12 +106,17 @@ const server = http.createServer(async (req, res) => {
         sources: sourceStatus(),
         apify: apifyEnabled(),
         limits: LIMITS,
+        salesUrl: process.env.SALES_URL || '',
       });
     }
 
     // --- Auth ---
     if (req.method === 'GET' && req.url === '/api/auth/me') {
-      return sendJson(res, 200, { user: await currentUser(req) });
+      const user = await currentUser(req);
+      // active tells the UI whether to show the app or a "renew your subscription"
+      // banner (a canceled/lapsed subscription revokes the key but keeps the login).
+      const active = user ? await hasActiveAccess(user.id) : false;
+      return sendJson(res, 200, { user, active });
     }
     if (req.method === 'POST' && req.url === '/api/auth/register') {
       if (rateLimited(visitorId(req), 8)) return sendJson(res, 429, { error: 'Too many attempts. Wait a minute.' });
@@ -141,6 +146,9 @@ const server = http.createServer(async (req, res) => {
     if (req.method === 'POST' && req.url === '/api/ideas') {
       const user = await currentUser(req);
       if (!user) return sendJson(res, 401, { error: 'Please log in.' });
+      if (!(await hasActiveAccess(user.id))) {
+        return sendJson(res, 402, { error: 'Your subscription is inactive. Renew to keep using PDF Idea Finder.', code: 'subscription_inactive' });
+      }
       const id = user.id;
       if (rateLimited(id)) return sendJson(res, 429, { error: 'Too many requests. Wait a minute and try again.' });
       const body = await readBody(req);
@@ -184,6 +192,9 @@ const server = http.createServer(async (req, res) => {
     if (req.method === 'POST' && req.url === '/api/guide') {
       const user = await currentUser(req);
       if (!user) return sendJson(res, 401, { error: 'Please log in.' });
+      if (!(await hasActiveAccess(user.id))) {
+        return sendJson(res, 402, { error: 'Your subscription is inactive. Renew to keep using PDF Idea Finder.', code: 'subscription_inactive' });
+      }
       const id = user.id;
       if (rateLimited(id, 6)) return sendJson(res, 429, { error: 'Too many requests. Wait a minute and try again.' });
       const body = await readBody(req, 60_000);

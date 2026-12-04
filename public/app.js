@@ -125,6 +125,7 @@ $('#genForm').addEventListener('submit', async (e) => {
       body: JSON.stringify(body),
     });
     const data = await res.json();
+    if (gateInactive(res, data)) return;
     if (!res.ok) throw new Error(data.error || `Request failed (${res.status})`);
     lastResult = data;
     const label = body.topic || body.niche;
@@ -327,6 +328,10 @@ function wirePdfButton(btn, status, idea) {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ idea }),
       });
+      if (res.status === 402) {
+        const d = await res.json().catch(() => ({}));
+        if (gateInactive(res, d)) return;
+      }
       if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || `Failed (${res.status})`);
       const blob = await res.blob();
       const name = (res.headers.get('Content-Disposition')?.match(/filename="(.+?)"/) || [])[1] || 'guide.pdf';
@@ -353,7 +358,9 @@ function updateBadge() {
 
 // ---------- Auth gate ----------
 let appStarted = false;
+let salesUrl = '';
 function startApp(user) {
+  hideInactive();
   $('#authScreen').hidden = true;
   $('#appRoot').hidden = false;
   $('#userBox').hidden = false;
@@ -370,6 +377,53 @@ function startApp(user) {
 function showAuth() {
   $('#appRoot').hidden = true;
   $('#authScreen').hidden = false;
+}
+
+// Shown when the user is logged in but their subscription is canceled or lapsed:
+// they keep their account, but the app is gated until they renew.
+function hideInactive() {
+  const el = document.getElementById('inactiveScreen');
+  if (el) el.hidden = true;
+}
+async function showInactive(user) {
+  $('#appRoot').hidden = true;
+  $('#authScreen').hidden = true;
+  $('#userBox').hidden = false;
+  if (user?.email) $('#userEmail').textContent = user.email;
+  // Learn the sales-page URL so "Renew" links to checkout (best-effort).
+  if (!salesUrl) {
+    try {
+      salesUrl = (await fetch('/api/config').then((r) => r.json())).salesUrl || '';
+    } catch { /* ignore */ }
+  }
+  let el = document.getElementById('inactiveScreen');
+  if (!el) {
+    el = document.createElement('div');
+    el.id = 'inactiveScreen';
+    el.className = 'auth-screen';
+    document.body.appendChild(el);
+  }
+  const renew = salesUrl
+    ? `<a class="btn-primary" style="display:inline-block;text-align:center;text-decoration:none;margin-top:14px" href="${salesUrl}">Renew subscription</a>`
+    : `<p class="muted" style="margin-top:14px">Renew on the sales page, then log back in.</p>`;
+  el.innerHTML = `
+    <div class="auth-card">
+      <h2>Subscription inactive</h2>
+      <p>Your subscription was canceled or a payment didn't go through, so access is paused.
+         Renew to pick up right where you left off — your saved ideas stay put.</p>
+      ${renew}
+    </div>`;
+  el.hidden = false;
+}
+
+// Call after any gated fetch; if the server says the subscription lapsed, show the
+// renewal screen and return true (so the caller stops). Otherwise returns false.
+function gateInactive(res, data) {
+  if (res.status === 402 && data && data.code === 'subscription_inactive') {
+    showInactive();
+    return true;
+  }
+  return false;
 }
 
 let authMode = 'login';
@@ -426,6 +480,10 @@ $('#logoutBtn').addEventListener('click', async () => {
   }
   fetch('/api/auth/me')
     .then((r) => r.json())
-    .then((d) => (d.user ? startApp(d.user) : showAuth()))
+    .then((d) => {
+      if (!d.user) return showAuth();
+      if (d.active === false) return showInactive(d.user);
+      return startApp(d.user);
+    })
     .catch(showAuth);
 })();

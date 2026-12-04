@@ -18,6 +18,9 @@ services:
       # Secret for minting license keys (POST /api/admin/mint-key).
       - key: ADMIN_TOKEN
         sync: false
+      # Sales page URL (for the "Renew subscription" button when a sub lapses).
+      - key: SALES_URL
+        sync: false
       # AI polish (set at least one; two or more enables compare + pick best)
       - key: GEMINI_API_KEY
         sync: false
