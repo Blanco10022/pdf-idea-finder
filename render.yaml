@@ -10,7 +10,15 @@ services:
     startCommand: npm start
     autoDeploy: true
     envVars:
-      # AI polish (set at least one for AI; two or more enables compare + pick best)
+      # Persistent database (required so accounts/keys survive restarts).
+      - key: TURSO_DATABASE_URL
+        sync: false
+      - key: TURSO_AUTH_TOKEN
+        sync: false
+      # Secret for minting license keys (POST /api/admin/mint-key).
+      - key: ADMIN_TOKEN
+        sync: false
+      # AI polish (set at least one; two or more enables compare + pick best)
       - key: GEMINI_API_KEY
         sync: false
       - key: GROQ_API_KEY
