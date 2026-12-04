@@ -454,7 +454,8 @@ $('#authForm').addEventListener('submit', async (e) => {
     });
     const data = await res.json();
     if (!res.ok) throw new Error(data.error || 'Something went wrong');
-    startApp(data.user);
+    if (authMode === 'login' && data.active === false) showInactive(data.user);
+    else startApp(data.user);
   } catch (err) {
     $('#authError').textContent = err.message;
     $('#authError').hidden = false;

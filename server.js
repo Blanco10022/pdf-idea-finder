@@ -128,7 +128,8 @@ const server = http.createServer(async (req, res) => {
       if (rateLimited(visitorId(req), 8)) return sendJson(res, 429, { error: 'Too many attempts. Wait a minute.' });
       const body = await readBody(req);
       const { user, token } = await login(body);
-      return sendJson(res, 200, { user }, { 'Set-Cookie': sessionCookie(req, token, 30 * 24 * 3600) });
+      const active = await hasActiveAccess(user.id);
+      return sendJson(res, 200, { user, active }, { 'Set-Cookie': sessionCookie(req, token, 30 * 24 * 3600) });
     }
     if (req.method === 'POST' && req.url === '/api/auth/logout') {
       await logout(readCookie(req, COOKIE));
