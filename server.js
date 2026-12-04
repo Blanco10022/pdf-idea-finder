@@ -8,7 +8,7 @@ import { sourceStatus } from './lib/sources.js';
 import { apifyEnabled } from './lib/apify-trends.js';
 import { writeGuide } from './lib/guide.js';
 import { renderGuidePdf } from './lib/pdf.js';
-import { initDb, getCache, setCache, checkLimit, bumpUsage, dbMode } from './lib/db.js';
+import { initDb, getCache, setCache, checkLimit, bumpUsage, dbMode, run, get } from './lib/db.js';
 import { registerWithKey, login, logout, userFromToken, mintKey, hasActiveAccess } from './lib/auth.js';
 import { startJob, getJob, dropJob } from './lib/jobs.js';
 
@@ -149,6 +149,26 @@ const server = http.createServer(async (req, res) => {
       }
       const body = await readBody(req);
       return sendJson(res, 200, { key: await mintKey(body.note || 'admin') });
+    }
+    // Admin: delete a user and their license key(s)/sessions/purchase rows (for
+    // support + removing test accounts). Gated by ADMIN_TOKEN.
+    if (req.method === 'POST' && req.url === '/api/admin/delete-user') {
+      if (!process.env.ADMIN_TOKEN || req.headers['x-admin-token'] !== process.env.ADMIN_TOKEN) {
+        return sendJson(res, 403, { error: 'Forbidden' });
+      }
+      const body = await readBody(req);
+      const email = String(body.email || '').trim().toLowerCase();
+      if (!email) return sendJson(res, 400, { error: 'email required' });
+      const u = await get('SELECT id FROM users WHERE email = ?', [email]);
+      if (!u) return sendJson(res, 404, { error: 'No such user', email });
+      const keys = (await run('SELECT key FROM license_keys WHERE redeemed_by = ?', [u.id])).rows.map((r) => r.key);
+      await run('DELETE FROM sessions WHERE user_id = ?', [u.id]);
+      for (const k of keys) {
+        try { await run('DELETE FROM purchases WHERE license_key = ?', [k]); } catch { /* purchases table may not exist */ }
+      }
+      await run('DELETE FROM license_keys WHERE redeemed_by = ?', [u.id]);
+      await run('DELETE FROM users WHERE id = ?', [u.id]);
+      return sendJson(res, 200, { deleted: email, keysRemoved: keys.length });
     }
 
     if (req.method === 'POST' && req.url === '/api/ideas') {
