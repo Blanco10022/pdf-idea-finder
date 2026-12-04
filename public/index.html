@@ -22,20 +22,49 @@
 <body>
   <!-- Auth gate: shown until the visitor is logged in -->
   <div class="auth-screen" id="authScreen" hidden>
-    <div class="auth-card">
-      <div class="auth-brand"><span class="brand-icon">📘</span> PDF Idea Finder</div>
-      <div class="auth-tabs">
-        <button type="button" class="auth-tab active" id="tabLogin">Log in</button>
-        <button type="button" class="auth-tab" id="tabRegister">Register</button>
+    <div class="auth-split">
+      <!-- Brand / value side (hidden on small screens) -->
+      <aside class="auth-hero">
+        <div class="auth-logo"><span class="auth-mark">◆</span> PDF Idea Finder</div>
+        <div class="auth-hero-mid">
+          <h1>Find PDF guide ideas people are <em>already paying for</em>.</h1>
+          <ul class="auth-points">
+            <li>Real search data — not guesswork</li>
+            <li>Competition &amp; opportunity scoring</li>
+            <li>One-click designed PDF guides</li>
+          </ul>
+        </div>
+        <p class="auth-hero-foot">Powered by Google, YouTube, Reddit, Trends &amp; ad-library data.</p>
+      </aside>
+      <!-- Form side -->
+      <div class="auth-panel">
+        <div class="auth-card">
+          <div class="auth-logo auth-logo-sm"><span class="auth-mark">◆</span> PDF Idea Finder</div>
+          <div class="auth-tabs">
+            <button type="button" class="auth-tab active" id="tabLogin">Log in</button>
+            <button type="button" class="auth-tab" id="tabRegister">Register</button>
+          </div>
+          <h2 class="auth-title" id="authTitle">Welcome back</h2>
+          <p class="auth-subtitle" id="authSubtitle">Log in to pick up where you left off.</p>
+          <form id="authForm" autocomplete="on">
+            <label class="field">Email
+              <input type="email" id="authEmail" required autocomplete="email" placeholder="you@example.com" />
+            </label>
+            <label class="field">Password
+              <span class="pw">
+                <input type="password" id="authPassword" required minlength="8" autocomplete="current-password" placeholder="••••••••" />
+                <button type="button" class="pw-toggle" id="pwToggle" aria-label="Show password">Show</button>
+              </span>
+            </label>
+            <label class="field" id="keyRow" hidden>License key
+              <input type="text" id="authKey" placeholder="PDF-XXXX-XXXX-XXXX" autocomplete="off" />
+            </label>
+            <button class="btn-primary auth-submit" type="submit" id="authSubmit">Log in</button>
+            <p class="error" id="authError" hidden></p>
+          </form>
+          <p class="auth-hint" id="authHint">No account yet? You'll get a license key after purchase.</p>
+        </div>
       </div>
-      <form id="authForm" autocomplete="on">
-        <label>Email<input type="email" id="authEmail" required autocomplete="email" /></label>
-        <label>Password<input type="password" id="authPassword" required minlength="8" autocomplete="current-password" /></label>
-        <label id="keyRow" hidden>License key<input type="text" id="authKey" placeholder="PDF-XXXX-XXXX-XXXX" autocomplete="off" /></label>
-        <button class="btn-primary" type="submit" id="authSubmit">Log in</button>
-        <p class="error" id="authError" hidden></p>
-      </form>
-      <p class="auth-hint" id="authHint">No account yet? You'll get a license key after purchase.</p>
     </div>
   </div>
 

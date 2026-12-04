@@ -98,6 +98,12 @@ async function serveStatic(req, res) {
 
 const server = http.createServer(async (req, res) => {
   try {
+    // Lightweight health check (no DB) — used by an uptime pinger to keep the
+    // free Render instance warm and avoid cold-start delays.
+    if (req.method === 'GET' && (req.url === '/healthz' || req.url === '/api/health')) {
+      res.writeHead(200, { 'Content-Type': 'text/plain', 'Cache-Control': 'no-store' });
+      return res.end('ok');
+    }
     if (req.method === 'GET' && req.url === '/api/config') {
       return sendJson(res, 200, {
         niches: Object.keys(NICHES),

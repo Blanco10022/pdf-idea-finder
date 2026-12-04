@@ -435,10 +435,23 @@ function setAuthMode(mode) {
   $('#authKey').required = mode === 'register';
   $('#authSubmit').textContent = mode === 'login' ? 'Log in' : 'Create account';
   $('#authPassword').autocomplete = mode === 'login' ? 'current-password' : 'new-password';
+  const title = $('#authTitle'), sub = $('#authSubtitle');
+  if (title) title.textContent = mode === 'login' ? 'Welcome back' : 'Create your account';
+  if (sub) sub.textContent = mode === 'login' ? 'Log in to pick up where you left off.' : 'Redeem your license key to get started.';
   $('#authError').hidden = true;
 }
 $('#tabLogin').addEventListener('click', () => setAuthMode('login'));
 $('#tabRegister').addEventListener('click', () => setAuthMode('register'));
+// Show / hide password
+(function () {
+  const t = $('#pwToggle'), p = $('#authPassword');
+  if (!t || !p) return;
+  t.addEventListener('click', () => {
+    const show = p.type === 'password';
+    p.type = show ? 'text' : 'password';
+    t.textContent = show ? 'Hide' : 'Show';
+  });
+})();
 
 $('#authForm').addEventListener('submit', async (e) => {
   e.preventDefault();
