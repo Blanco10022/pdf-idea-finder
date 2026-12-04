@@ -81,27 +81,12 @@ async function loadConfig() {
   $('#aiRow').hidden = !cfg.ai;
   $('#deepRow').hidden = !cfg.apify;
   if (cfg.ai) {
-    const names = (cfg.providers || []).map((p) => PROVIDER_NAMES[p] || p);
-    const label =
-      names.length > 1
-        ? `Compare ${names.join(' + ')} and pick the best (scores always come from real data)`
-        : `Polish titles and outlines with ${names[0]} (scores always come from real data)`;
-    $('#aiLabel').textContent = label;
+    // Plain, user-facing label — no provider/model names.
+    $('#aiLabel').textContent = 'Enhance titles & outlines with AI (scores always come from real data)';
   }
-  // Show which real data sources are live.
-  const src = cfg.sources || {};
-  const live = [
-    ...(src.autocomplete || []),
-    src.youtube && 'YouTube data',
-    src.reddit && 'Reddit',
-    src.stackexchange && 'Stack Exchange',
-    src.trends && 'Google Trends',
-    src.datamuse && 'Datamuse',
-    src.openlibrary && 'Open Library (competition)',
-    src.wikipedia && 'Wikipedia',
-  ].filter(Boolean);
+  // Friendly, non-technical "real data" reassurance (no vendor names).
   const el = $('#sourcesLine');
-  if (el) el.textContent = `Live data sources: ${live.join(', ')}`;
+  if (el) el.textContent = 'Live data from Google, YouTube, Reddit, Trends & more.';
 }
 $('#count').addEventListener('input', (e) => ($('#countLabel').textContent = e.target.value));
 
@@ -205,14 +190,10 @@ function buildAdProof(ap) {
   if (!ap || !ap.totalAds) return '';
   const platforms = (ap.platforms || []).map((p) => `${esc(p.name)} (${p.count})`).join(', ');
   const advs = (ap.topAdvertisers || []).map((a) => `<span class="chip">${esc(a.name)}${a.count > 1 ? ` ·${a.count}` : ''}</span>`).join(' ');
-  const angles = (ap.provenAngles || [])
-    .map((a) => `<li>"${esc(a.text)}" <span class="eng">— ${esc(a.advertiser)}${a.days ? `, running ${a.days}d` : ''} (${esc(a.platform)})</span></li>`)
-    .join('');
   return `<div class="panel adproof">
-      <div class="adproof-head"><b>📣 Market proof</b><span class="muted">${ap.totalAds} active ads · ${platforms}</span></div>
+      <div class="adproof-head"><b>📣 Market proof</b><span class="muted">${ap.totalAds} active ads on this topic · ${platforms}</span></div>
       ${advs ? `<div class="chips" style="margin:8px 0">${advs}</div>` : ''}
-      ${angles ? `<div class="muted" style="font-size:12px;margin-bottom:4px">Longest-running angles (proven to convert):</div><ul class="queries">${angles}</ul>` : ''}
-      <p class="muted" style="font-size:11.5px;margin:6px 0 0">Ads already running on this topic = people are spending money here. Separate from the idea scores above.</p>
+      <p class="muted" style="font-size:11.5px;margin:6px 0 0">People are actively paying to advertise here. Ideas with a 📣 badge below have ads running on that specific angle.</p>
     </div>`;
 }
 
@@ -230,7 +211,7 @@ function renderResults(data) {
       const cls = t.direction === 'rising' ? 'good' : t.direction === 'falling' ? 'bad' : 'warn';
       const sign = t.changePct > 0 ? '+' : '';
       // Two trend shapes: Wikipedia (daily pageviews) and Apify Google Trends (interest index).
-      const sourceLabel = t.source || 'Wikipedia';
+      const sourceLabel = (t.source || 'Wikipedia').replace(/\s*\(Apify\)/i, '');
       const detail =
         t.dailyViewsRecent != null
           ? `${t.dailyViewsRecent.toLocaleString()} views/day last 30 days vs ${t.dailyViewsPrior.toLocaleString()} before`
@@ -244,22 +225,13 @@ function renderResults(data) {
 
   const adProofHtml = buildAdProof(data.adProof);
   const s = data.stats;
-  const used = Object.entries(s.sourceStats)
-    .filter(([, v]) => v.requests > v.failed)
-    .map(([k]) => k);
-  const aiNote = data.ai.used
-    ? ` Copy by ${esc(data.ai.model)}${data.ai.judged ? ' (compared & merged)' : ''}.`
-    : data.ai.error
-      ? ` AI polish failed (${esc(data.ai.error)}); showing data-only titles.`
-      : '';
 
   root.innerHTML = `
     <div class="summary">
       <h3>Generated ideas (${data.ideas.length})</h3>
       <button class="btn-ghost" id="exportResults">Export CSV</button>
     </div>
-    <p class="note">Built from ${s.uniqueQueries} real signals across ${used.length} sources (${esc(used.join(', '))}) in ${(s.tookMs / 1000).toFixed(1)}s.
-      Demand, engagement and opportunity are relative to this search, not absolute search volumes.${aiNote}</p>
+    <p class="note">Built from ${s.uniqueQueries.toLocaleString()} real signals in ${(s.tookMs / 1000).toFixed(1)}s. Scores are relative to this search, not absolute search volumes.</p>
     ${trendHtml}
     ${adProofHtml}
     <div class="cards" id="cards"></div>`;
@@ -277,6 +249,7 @@ function buildCard(idea, trend) {
   const diffCls = { easy: 'good', medium: 'warn', hard: 'bad' }[idea.difficulty] || '';
   const chips = [`<span class="chip ${diffCls}">${esc(idea.difficulty)} to write</span>`, `<span class="chip">${esc(idea.topic)}</span>`];
   if (m.rising) chips.push('<span class="chip good">↗ rising on Trends</span>');
+  if (idea.ads && idea.ads.length) chips.push(`<span class="chip good">📣 Advertised${idea.ads.length > 1 ? ` ·${idea.ads.length}` : ''}</span>`);
   if (trend) chips.push(`<span class="chip">${trend.direction === 'rising' ? '↗' : trend.direction === 'falling' ? '↘' : '→'} topic ${esc(trend.direction)}</span>`);
   $('.chips', el).innerHTML = chips.join('');
   $('.m-demand', el).textContent = `${m.demand}/100`;
@@ -288,11 +261,22 @@ function buildCard(idea, trend) {
   $('.m-competition', el).textContent = comp.text;
   $('.m-competition', el).className = `m-competition ${comp.cls}`;
   $('.m-books', el).textContent = m.bookCount == null ? '—' : m.bookCount.toLocaleString();
-  $('.m-sources', el).innerHTML = (m.sources || []).map((s) => `<span class="chip">${esc(s)}</span>`).join(' ');
+  $('.m-sources', el).innerHTML = (m.sources || []).map((s) => `<span class="chip">${esc(s.replace(/\s*\(Apify\)/i, ''))}</span>`).join(' ');
+  // Ads actually running on this specific idea/angle (market proof, per idea).
+  if (idea.ads && idea.ads.length) {
+    const adsHtml = idea.ads
+      .map((a) => `<li>"${esc(a.text)}" <span class="eng">— ${esc(a.advertiser)}${a.days ? `, running ${a.days}d` : ''} (${esc(a.platform)})</span></li>`)
+      .join('');
+    const wrap = document.createElement('div');
+    wrap.className = 'ad-matches';
+    // NB: not class "queries" — that selector is reused below for example queries.
+    wrap.innerHTML = `<p class="muted" style="font-size:12px;margin:10px 0 4px">📣 Ads running on this angle:</p><ul class="ad-list" style="margin:4px 0 0;padding-left:18px">${adsHtml}</ul>`;
+    $('.sources-line', el).after(wrap);
+  }
   $('.m-score', el).innerHTML = `${m.opportunity}<small>/100</small>`;
   $('.q-summary', el).textContent = `Show real search queries (${idea.exampleQueries.length})`;
   $('.queries', el).innerHTML = idea.exampleQueries
-    .map((q) => `<li>${esc(q.text)} <span class="eng">${esc((q.sources || []).join(' · '))}</span></li>`)
+    .map((q) => `<li>${esc(q.text)} <span class="eng">${esc((q.sources || []).join(' · ').replace(/\s*\(Apify\)/gi, ''))}</span></li>`)
     .join('');
   $('.outline', el).innerHTML = (idea.outline || []).map((o) => `<li>${esc(o)}</li>`).join('');
 
